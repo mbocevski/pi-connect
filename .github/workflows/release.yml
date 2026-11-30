@@ -1,0 +1,76 @@
+name: release
+
+# On a version tag: build pi-connectd as one self-contained binary per platform
+# (scripts/build-daemon.sh), attest each build's provenance, and publish them with
+# their SHA256SUMS as the tag's GitHub release (ADR-001 "Language and packaging").
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: true
+      matrix:
+        include:
+          - os: ubuntu-24.04
+            target: x86_64-linux
+          - os: ubuntu-24.04-arm
+            target: aarch64-linux
+          - os: macos-15
+            target: aarch64-macos
+          - os: macos-15-intel
+            target: x86_64-macos
+    runs-on: ${{ matrix.os }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+        with:
+          # A release build starts clean: no cache a pull request could have written.
+          cache: false
+      - name: Build
+        run: mise exec -- scripts/build-daemon.sh "dist/pi-connectd-${{ matrix.target }}"
+      - name: Check it runs
+        run: dist/pi-connectd-${{ matrix.target }} cli --help
+      # Attestations need a public repository (or GitHub Enterprise Cloud).
+      - if: github.event.repository.visibility == 'public'
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/pi-connectd-${{ matrix.target }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pi-connectd-${{ matrix.target }}
+          path: dist/pi-connectd-${{ matrix.target }}
+          if-no-files-found: error
+
+  publish:
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Checksums
+        working-directory: dist
+        run: sha256sum pi-connectd-* > SHA256SUMS
+      - name: Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ github.ref_name }}
+        run: >-
+          gh release create "$TAG" dist/*
+          --repo "$GITHUB_REPOSITORY" --title "$TAG" --verify-tag
+          --notes "pi-connectd $TAG. Check a download: sha256sum -c SHA256SUMS, and
+          gh attestation verify <file> --repo $GITHUB_REPOSITORY."

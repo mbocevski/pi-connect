@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["mise.lock", "extension/pnpm-lock.yaml"]
+
+[default.extend-words]
+# pi-connectd is the daemon's name.
+connectd = "connectd"

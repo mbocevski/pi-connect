@@ -1,0 +1,8 @@
+# uv rewrites the arrays in pyproject.toml over several lines, with four-space indents
+# and a trailing comma. Match that, or taplo and uv undo each other's formatting.
+[[rule]]
+include = ["daemon/pyproject.toml"]
+
+[rule.formatting]
+array_auto_collapse = false
+indent_string = "    "

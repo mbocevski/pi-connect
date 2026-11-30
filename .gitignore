@@ -1,0 +1,30 @@
+# Python
+__pycache__/
+*.py[oc]
+build/
+dist/
+wheels/
+*.egg-info
+.venv
+
+# Node
+node_modules/
+*.tsbuildinfo
+
+# Coverage output
+.coverage
+htmlcov/
+coverage/
+
+# Scratch space and Vale packages
+.scratch/
+.vale/styles/*
+!.vale/styles/Local/
+
+# Local environment files. Real values never go in the repo; .env.example lists names only.
+.env
+.envrc
+.env.local
+
+# The relay binary the integration tests download (scripts/fetch-relay.sh)
+daemon/.relay/

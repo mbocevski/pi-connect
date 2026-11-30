@@ -1,0 +1,18 @@
+extends: existence
+message: "'%s' reads as LLM filler. State the fact directly."
+level: error
+ignorecase: true
+scope: text
+tokens:
+  - delv(?:e|es|ed|ing)
+  - tapestry
+  - testament to
+  - it.s worth (?:noting|mentioning)
+  - it.s important to (?:note|remember)
+  - in today.s (?:fast-paced|digital|modern)
+  - ever-evolving
+  - game-chang(?:er|ing)
+  - seamless(?:ly)?
+  - unlock(?:s|ed|ing)? the (?:power|potential)
+  - navigat(?:e|es|ing) the (?:complexities|landscape)
+  - dive (?:in|into)

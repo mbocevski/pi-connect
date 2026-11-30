@@ -1,0 +1,34 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      # mise.lock is present, so the action installs Node, pnpm, uv and the tools with --locked.
+      - uses: jdx/mise-action@b44d12e7d0d8ee7461bb893e1b1993500433185b # v5.2.7
+      - name: Install the locked dependencies
+        run: mise exec -- just deps
+      - name: Hooks
+        run: mise exec -- prek run --all-files
+      - name: Tests with coverage
+        run: mise exec -- just cov
+      - name: Dependency audit
+        run: mise exec -- just audit
+      - name: Secrets in history
+        run: mise exec -- gitleaks git --redact -v
+      - name: Workflow lint
+        run: |
+          mise exec -- actionlint
+          mise exec -- zizmor .github/workflows

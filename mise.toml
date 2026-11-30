@@ -1,0 +1,22 @@
+[settings]
+lockfile = true
+
+# Repo tools, pinned. Hooks and just recipes run them through `mise exec`,
+# so the pinned copy is used whether or not the shell has mise activated.
+# Python packages (ruff, ty, pytest) are pinned by daemon/uv.lock, and
+# TypeScript, Vitest and Biome by extension/pnpm-lock.yaml.
+[tools]
+node = "26.13.0"
+pnpm = "12.17.0"
+uv = "0.13.7"
+prek = "0.5.10"
+vale = "3.26.0"
+just = "1.59.0"
+gitleaks = "8.30.1"
+typos = "1.52.0"
+taplo = "0.10.0"
+cocogitto = "7.0.0"
+osv-scanner = "2.7.0"
+actionlint = "1.7.12"
+zizmor = "1.31.1"
+"pipx:towncrier" = "26.9.0"

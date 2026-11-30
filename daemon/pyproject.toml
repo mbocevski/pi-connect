@@ -1,0 +1,77 @@
+[project]
+name = "pi-connectd"
+version = "0.0.6"
+description = "pi-connect's per-machine daemon: Pi sessions on every device you own, over AgentConnect"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.13"
+dependencies = [
+    "agentconnect-sdk==0.1.0a4",
+]
+
+[project.scripts]
+pi-connectd = "pi_connect.__main__:main"
+pi-connect = "pi_connect.cli:main"
+
+[build-system]
+requires = ["uv_build>=0.13.7,<0.14.0"]
+build-backend = "uv_build"
+
+# The distribution is pi-connectd; the package inside it is pi_connect.
+[tool.uv.build-backend]
+module-name = "pi_connect"
+
+[dependency-groups]
+dev = [
+    "coverage>=7.17.5",
+    "pytest>=9.1.1",
+    "pytest-asyncio>=1.4.0",
+    "pytest-timeout>=2.4.0",
+    "ruff>=0.17.2",
+    "ty>=0.0.113",
+]
+
+[tool.ruff]
+line-length = 100
+target-version = "py313"
+
+[tool.ruff.lint]
+select = [
+    "E",
+    "W",
+    "F",
+    "I",
+    "B",
+    "C4",
+    "UP",
+    "SIM",
+    "RUF",
+    "S",
+    "ASYNC",
+    "PT",
+    "N",
+    "PL",
+]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S101", "PLR2004"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = [
+    "-ra",
+    "--strict-markers",
+    "--strict-config",
+    "--import-mode=importlib",
+]
+asyncio_mode = "auto"
+asyncio_default_fixture_loop_scope = "function"
+timeout = 10
+
+[tool.coverage.run]
+branch = true
+source_pkgs = ["pi_connect"]
+
+[tool.coverage.report]
+show_missing = true
+fail_under = 90

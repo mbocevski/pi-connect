@@ -1,0 +1,139 @@
+minimum_prek_version = "0.5.0"
+default_install_hook_types = ["pre-commit", "commit-msg"]
+
+# Offline hooks built into prek. No environments, no network.
+[[repos]]
+repo = "builtin"
+hooks = [
+  { id = "trailing-whitespace" },
+  { id = "end-of-file-fixer" },
+  { id = "mixed-line-ending" },
+  { id = "check-merge-conflict" },
+  { id = "check-case-conflict" },
+  { id = "check-yaml" },
+  { id = "check-toml" },
+  { id = "check-added-large-files" },
+  { id = "detect-private-key" },
+]
+
+# Keep raw agent output out of the repo. Plans, drafts and transcripts belong in
+# .scratch/ (gitignored). These hooks catch what leaks past that boundary.
+[[repos]]
+repo = "builtin"
+
+[[repos.hooks]]
+id = "deny-filename-pattern"
+name = "no scratch, transcript or local environment files"
+args = [
+  "--ignore-case",
+  '^(scratch|transcript|conversation|brainstorm)',
+  '(^|[-_.])(transcript|chat-log)([-_.]|$)',
+  '^\.env$',
+  '^\.envrc$',
+  '^\.env\.(local|dev|development|staging|prod|production)$',
+]
+
+[[repos.hooks]]
+id = "deny-pattern"
+name = "no chat artifacts in markdown"
+types = ["markdown"]
+args = [
+  "--ignore-case",
+  '^\s*(certainly|sure|absolutely|of course|great question)[!,.]',
+  'as an? (ai|llm|language model)\b',
+  'i hope this helps',
+  'let me know if you.d like',
+  '\bhere is (a|the) (revised|updated|improved) ',
+]
+
+# Tools pinned in mise.toml. Each runs through `mise exec`, so the pinned copy is
+# used whether or not the calling shell has mise activated.
+[[repos]]
+repo = "local"
+
+[[repos.hooks]]
+id = "vale"
+name = "vale prose lint"
+language = "system"
+entry = "mise exec -- vale --no-wrap --output=line"
+types = ["markdown"]
+
+[[repos.hooks]]
+id = "typos"
+name = "typos spelling"
+language = "system"
+entry = "mise exec -- typos"
+types = ["text"]
+
+[[repos.hooks]]
+id = "taplo"
+name = "taplo format check"
+language = "system"
+entry = "mise exec -- taplo fmt --check"
+types = ["toml"]
+
+# Scans the staged diff only, so `prek run --all-files` finds nothing here.
+# `just secrets` scans the whole history.
+[[repos.hooks]]
+id = "gitleaks"
+name = "gitleaks staged secrets"
+language = "system"
+entry = "mise exec -- gitleaks git --pre-commit --staged --redact -v"
+pass_filenames = false
+
+# Runs at the commit-msg stage and receives the message file as its last argument.
+[[repos.hooks]]
+id = "cog-verify"
+name = "conventional commit message"
+language = "system"
+entry = "mise exec -- cog verify --ignore-merge-commits --ignore-fixup-commits --file"
+stages = ["commit-msg"]
+
+# The daemon's Python toolchain, pinned by daemon/uv.lock. Ruff finds
+# daemon/pyproject.toml from each file's path, so it runs from the repo root.
+[[repos.hooks]]
+id = "ruff-check"
+name = "ruff check"
+language = "system"
+entry = "mise exec -- uv run --project daemon ruff check"
+types = ["python"]
+files = '^daemon/'
+
+[[repos.hooks]]
+id = "ruff-format"
+name = "ruff format check"
+language = "system"
+entry = "mise exec -- uv run --project daemon ruff format --check"
+types = ["python"]
+files = '^daemon/'
+
+# ty sees the whole project, so it takes no filenames. It blocks the commit on a type error.
+[[repos.hooks]]
+id = "ty"
+name = "ty type check"
+language = "system"
+entry = "mise exec -- uv run --directory daemon ty check"
+types = ["python"]
+files = '^daemon/'
+pass_filenames = false
+
+# The extension's toolchain: Node and pnpm are pinned in mise.toml, and
+# extension/pnpm-lock.yaml pins Biome and TypeScript. Both look at the whole
+# package, so they take no filenames.
+[[repos.hooks]]
+id = "biome"
+name = "biome ci"
+language = "system"
+entry = "mise exec -- pnpm --dir extension exec biome ci ."
+types_or = ["ts", "javascript", "json"]
+files = '^extension/'
+pass_filenames = false
+
+[[repos.hooks]]
+id = "tsc"
+name = "tsc type check"
+language = "system"
+entry = "mise exec -- pnpm --dir extension exec tsc -b"
+types_or = ["ts", "json"]
+files = '^extension/'
+pass_filenames = false

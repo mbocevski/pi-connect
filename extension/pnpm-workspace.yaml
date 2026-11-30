@@ -1,0 +1,12 @@
+# Supply-chain settings. Versions younger than a day are not installed, publisher trust
+# must not drop, exotic sources are blocked for transitive dependencies, and install
+# scripts of dependencies are off unless they are listed.
+minimumReleaseAge: 1440
+trustPolicy: no-downgrade
+blockExoticSubdeps: true
+strictDepBuilds: true
+
+# protobufjs (pulled in by Pi's provider SDKs) has a postinstall that only prints a
+# version notice. Pi's type definitions are all this package needs from it.
+allowBuilds:
+  protobufjs: false
