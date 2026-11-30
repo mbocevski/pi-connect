@@ -15,9 +15,10 @@ From any of your machines you can:
 
 ## Install
 
-pi-connect is early (0.0.x) and has no published release yet. Install it
-from a checkout; the extension builds its daemon from the same checkout with
-[uv](https://docs.astral.sh/uv/). Starting Pi on another machine needs
+pi-connect is early (0.1). Install it from a checkout; the extension builds
+its daemon from the same checkout with [uv](https://docs.astral.sh/uv/). Each
+[release](https://github.com/mbocevski/pi-connect/releases) also carries a
+prebuilt, attested daemon for Linux and macOS. Starting Pi on another machine needs
 [tmux](https://github.com/tmux/tmux) there: each session started that way gets a
 window in the `pi-connect` tmux session, so you can attach to it later.
 
