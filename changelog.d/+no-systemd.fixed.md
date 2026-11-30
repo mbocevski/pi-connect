@@ -1,0 +1,1 @@
+/connect works on Linux without systemd (containers, cloud VMs): pi-connectd runs on its own and Pi starts it again after a restart. A shell from su or sudo reaches the user's systemd, or says how to get a session. Only one pi-connectd runs per user.

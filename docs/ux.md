@@ -191,7 +191,12 @@ the target.
 - **First run:** `/connect` asks to install the daemon (built from the git
   checkout with `uv`, or the release build downloaded and checked), then
   asks which relay to use (a public one is offered; `PI_CONNECT_RELAY` skips
-  the question), then whether this machine is a device.
+  the question), then whether this machine is a device. The daemon runs as a
+  systemd user service, or a launchd agent on macOS. On a machine without
+  systemd (a container, a cloud VM) it runs on its own, and Pi starts it again
+  when it opens after a restart. A shell from `su` or `sudo` reaches the user's
+  systemd through `/run/user/<uid>`, or says how to get a session. Where tmux
+  is missing, setup says that starting Pi here from other machines needs it.
 - **Pairing:** one side shows the link full screen, as a QR code too (Esc
   hides it; the pairing goes on), and the other pastes it;
   both see the emoji and the mirrored names, and confirm. The CLI does the

@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir, userInfo } from "node:os";
 import { join } from "node:path";
 import { afterEach, test } from "vitest";
 import type { AdminError } from "./admin.ts";
@@ -14,6 +21,7 @@ import {
   launchdPlist,
   type Run,
   releaseTarget,
+  revive,
   shQuote,
   systemdQuote,
   systemdUnit,
@@ -70,10 +78,11 @@ test("on Linux: uv installs it, systemd runs it, linger keeps it after logout", 
   const done = await install({
     run: r,
     platform: "linux",
-    env: {},
+    env: { XDG_RUNTIME_DIR: "/run/user/1000" },
     home,
     source: "/src/daemon",
     ready: async () => true,
+    exists: () => true,
   });
   assert.equal(done.bin, "/home/me/.local/bin/pi-connectd");
   assert.equal(done.warning, undefined);
@@ -102,10 +111,11 @@ test("without linger the person is told how to keep it running", async () => {
   const done = await install({
     run: r,
     platform: "linux",
-    env: { XDG_CONFIG_HOME: join(home, "cfg") },
+    env: { XDG_CONFIG_HOME: join(home, "cfg"), XDG_RUNTIME_DIR: "/run/u" },
     home,
     source: "/s",
     ready: async () => true,
+    exists: () => true,
   });
   assert.match(done.warning ?? "", /sudo loginctl enable-linger/);
   assert.ok(
@@ -365,4 +375,232 @@ test("an update removes the previous builds", async () => {
   const now = await download({ ...base, run: r, version: "1.2.3" });
   assert.equal(existsSync(old.bin), false);
   assert.equal(existsSync(now.bin), true);
+});
+
+test("without systemd it runs the daemon itself, and Pi starts it again after a restart", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const { ran, r } = fakeRun(
+    { "tmux -V": "not found" },
+    { "uv tool dir --bin": home },
+  );
+  const started: string[][] = [];
+  const env = { XDG_STATE_HOME: join(home, "state") };
+  const done = await install({
+    run: r,
+    platform: "linux",
+    env,
+    home,
+    source: "/s",
+    exists: () => false,
+    ready: (() => {
+      let calls = 0;
+      return async () => calls++ > 0; // nothing runs yet, then it answers
+    })(),
+    start: (bin, log) => started.push([bin, log]),
+  });
+  const states = join(home, "state", "pi-connect");
+  assert.deepEqual(started, [
+    [join(home, "pi-connectd"), join(states, "pi-connectd.log")],
+  ]);
+  assert.ok(
+    !ran.some((l) => l.startsWith("systemctl") || l.startsWith("loginctl")),
+  );
+  assert.ok(!existsSync(join(home, ".config/systemd/user/pi-connect.service")));
+  assert.match(done.warning ?? "", /no systemd/);
+  assert.match(done.warning ?? "", /install tmux/);
+  assert.deepEqual(
+    JSON.parse(readFileSync(join(states, "unmanaged.json"), "utf8")),
+    {
+      bin: join(home, "pi-connectd"),
+    },
+  );
+
+  // Pi starts after the machine restarted: nothing answers, so it starts the daemon.
+  writeFileSync(join(home, "pi-connectd"), "");
+  const again: string[] = [];
+  const opts = {
+    platform: "linux" as const,
+    env,
+    home,
+    exists: () => false,
+    start: (b: string) => again.push(b),
+  };
+  assert.equal(await revive({ ...opts, ready: async () => true }), false);
+  assert.equal(await revive({ ...opts, ready: async () => false }), true);
+  assert.deepEqual(again, [join(home, "pi-connectd")]);
+  // A machine with systemd never has the marker: nothing to revive.
+  assert.equal(
+    await revive({
+      ...opts,
+      env: { XDG_STATE_HOME: join(home, "none") },
+      ready: async () => false,
+    }),
+    false,
+  );
+});
+
+test("an update without systemd stops the running daemon first", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  writeFileSync(join(states, "pi-connectd.pid"), "4242\n");
+  const { r } = fakeRun({}, { "uv tool dir --bin": home });
+  const signals: [number, string | 0][] = [];
+  let alive = true;
+  const order: string[] = [];
+  await install({
+    run: r,
+    platform: "linux",
+    env: { XDG_STATE_HOME: join(home, "state") },
+    home,
+    source: "/s",
+    exists: () => false,
+    ready: async () => true, // the old one answers, then the new one
+    kill: (pid, sig) => {
+      signals.push([pid, sig]);
+      if (sig === "SIGTERM") alive = false;
+      else if (!alive) throw new Error("ESRCH");
+    },
+    start: () =>
+      order.push(alive ? "started while the old one ran" : "started"),
+  });
+  assert.deepEqual(signals[0], [4242, "SIGTERM"]);
+  assert.ok(!signals.some(([, sig]) => sig === "SIGKILL")); // it stopped in time
+  assert.deepEqual(order, ["started"]);
+});
+
+test("a shell from su or sudo reaches the user's systemd, or says how to", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const seen: (NodeJS.ProcessEnv | undefined)[] = [];
+  const { r: base } = fakeRun(
+    {},
+    { "uv tool dir --bin": "/b", "loginctl show-user": "yes" },
+  );
+  const r: Run = async (cmd, args, env) => {
+    if (cmd === "systemctl") seen.push(env);
+    return base(cmd, args, env);
+  };
+  const uid = userInfo().uid;
+  await install({
+    run: r,
+    platform: "linux",
+    env: {},
+    home,
+    source: "/s",
+    ready: async () => true,
+    exists: () => true, // systemd, and the user's manager is up
+  });
+  assert.equal(seen.length, 3);
+  assert.equal(seen[0]?.XDG_RUNTIME_DIR, `/run/user/${uid}`);
+  assert.equal(
+    seen[0]?.DBUS_SESSION_BUS_ADDRESS,
+    `unix:path=/run/user/${uid}/bus`,
+  );
+
+  // No user manager, and linger can't start one: the fix, not systemctl's error.
+  const { ran, r: none } = fakeRun(
+    { "loginctl enable-linger": "denied" },
+    { "uv tool dir --bin": "/b" },
+  );
+  await assert.rejects(
+    install({
+      run: none,
+      platform: "linux",
+      env: {},
+      home,
+      source: "/s",
+      ready: async () => true,
+      exists: (p) => p === "/run/systemd/system",
+      busWait: 0,
+    }),
+    (e: AdminError) =>
+      /no systemd user session/.test(e.message) &&
+      /sudo loginctl enable-linger/.test(e.fix ?? ""),
+  );
+  assert.ok(ran.some((l) => l.startsWith("loginctl enable-linger")));
+  assert.ok(!ran.some((l) => l.startsWith("systemctl")));
+});
+
+test("a daemon that ignores SIGTERM gets SIGKILL; one that outlives both is an error", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  writeFileSync(join(states, "pi-connectd.pid"), "4242\n");
+  const { r } = fakeRun({}, { "uv tool dir --bin": home });
+  const base = {
+    run: r,
+    platform: "linux" as const,
+    env: { XDG_STATE_HOME: join(home, "state") },
+    home,
+    source: "/s",
+    exists: () => false,
+    ready: async () => true,
+    stopWait: 0,
+  };
+  const sent: (string | 0)[] = [];
+  let alive = true;
+  const started: string[] = [];
+  await install({
+    ...base,
+    kill: (_pid, sig) => {
+      if (sig !== 0) sent.push(sig);
+      if (sig === "SIGKILL") alive = false;
+      else if (sig === 0 && !alive) throw new Error("ESRCH");
+    },
+    start: (b) => started.push(b),
+  });
+  assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+  assert.equal(started.length, 1);
+
+  const never: string[] = [];
+  await assert.rejects(
+    install({ ...base, kill: () => {}, start: (b) => never.push(b) }),
+    (e: AdminError) => /didn't stop/.test(e.message) && /kill 4242/.test(e.fix),
+  );
+  assert.deepEqual(never, []); // the old one still runs: no second copy
+});
+
+test("a saved daemon that can't run doesn't take Pi down", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  const bin = join(home, "pi-connectd");
+  writeFileSync(bin, "not a program", { mode: 0o644 }); // no exec bit: EACCES
+  writeFileSync(join(states, "unmanaged.json"), JSON.stringify({ bin }));
+  const started = await revive({
+    platform: "linux",
+    env: { XDG_STATE_HOME: join(home, "state") },
+    home,
+    exists: () => false,
+    ready: async () => false,
+  });
+  assert.equal(started, true);
+  await new Promise((r) => setTimeout(r, 200)); // spawn's error comes later
+  assert.match(
+    readFileSync(join(states, "pi-connectd.log"), "utf8"),
+    /couldn't start/,
+  );
+});
+
+test("su without -: another user's XDG_RUNTIME_DIR is as good as none", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const seen: (NodeJS.ProcessEnv | undefined)[] = [];
+  const { r: base } = fakeRun(
+    {},
+    { "uv tool dir --bin": "/b", "loginctl show-user": "yes" },
+  );
+  const r: Run = async (cmd, args, env) => {
+    if (cmd === "systemctl") seen.push(env);
+    return base(cmd, args, env);
+  };
+  await install({
+    run: r,
+    platform: "linux",
+    env: { XDG_RUNTIME_DIR: "/" }, // root's, not ours
+    home,
+    source: "/s",
+    ready: async () => true,
+    exists: () => true,
+  });
+  assert.equal(seen[0]?.XDG_RUNTIME_DIR, `/run/user/${userInfo().uid}`);
 });

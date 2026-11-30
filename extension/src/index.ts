@@ -26,6 +26,7 @@ import {
   toEntries,
   toolTitle,
 } from "./entries.ts";
+import { revive } from "./install.ts";
 import { socketPath } from "./paths.ts";
 import type { ListChoice } from "./sessions-screen.ts";
 import { VERSION } from "./version.ts";
@@ -187,9 +188,12 @@ export default function piConnect(pi: ExtensionAPI): void {
   function connect(c: ExtensionContext): void {
     client?.close();
     ctx = c;
+    // Without systemd nothing starts the daemon at boot: Pi does. The client below
+    // keeps retrying until it answers.
+    revive().catch(() => {});
     patchDialogs(c);
     client = new DaemonClient({
-      path: socketPath(),
+      path: () => socketPath(),
       hello: { ext: VERSION },
       onReady: (s) => {
         const { t: _t, ...rest } = info(c);

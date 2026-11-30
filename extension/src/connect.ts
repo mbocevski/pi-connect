@@ -170,7 +170,7 @@ export class Connect {
     const ok = await this.ui.confirm(
       "Set up pi-connect on this machine?",
       "This installs pi-connectd, a small service that keeps this machine's Pi sessions " +
-        "reachable from your other machines, end to end encrypted. It starts at boot.",
+        "reachable from your other machines, end to end encrypted. It runs in the background.",
     );
     if (!ok) return undefined;
     this.ui.setWidget(WIDGET, ["pi-connect: installing pi-connectd…"]);

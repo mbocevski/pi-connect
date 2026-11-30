@@ -4,6 +4,7 @@ from pathlib import Path
 
 import pytest
 
+from pi_connect import paths
 from pi_connect.paths import ensure_private_dir, runtime_dir
 
 
@@ -13,11 +14,22 @@ def test_the_override_wins(monkeypatch):
 
 
 @pytest.mark.skipif(sys.platform == "darwin", reason="macOS uses Application Support")
-def test_xdg_runtime_dir_then_tmp(monkeypatch):
+def test_xdg_runtime_dir_then_the_users_run_dir_then_tmp(monkeypatch, tmp_path: Path):
     monkeypatch.delenv("PI_CONNECT_RUNTIME_DIR", raising=False)
-    monkeypatch.setenv("XDG_RUNTIME_DIR", "/run/user/1000")
-    assert runtime_dir() == Path("/run/user/1000/pi-connect")
+    xdg = tmp_path / "xdg"
+    xdg.mkdir()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(xdg))
+    assert runtime_dir() == xdg / "pi-connect"
+    monkeypatch.setattr(paths, "USER_RUN", str(tmp_path))
+    # su without -: another user's XDG_RUNTIME_DIR (root's /) doesn't count.
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/")
+    assert runtime_dir() == Path(f"/tmp/pi-connect-{os.getuid()}")  # noqa: S108
     monkeypatch.delenv("XDG_RUNTIME_DIR")
+    # A shell from su or sudo: systemd's directory for this user, as the service sees it.
+    (tmp_path / str(os.getuid())).mkdir()
+    assert runtime_dir() == tmp_path / str(os.getuid()) / "pi-connect"
+    # No systemd: nothing there.
+    (tmp_path / str(os.getuid())).rmdir()
     assert runtime_dir() == Path(f"/tmp/pi-connect-{os.getuid()}")  # noqa: S108
 
 
