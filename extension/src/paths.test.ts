@@ -9,8 +9,17 @@ test("matches the daemon's choice of runtime directory", () => {
   expect(socketPath({ PI_CONNECT_RUNTIME_DIR: "/r" }, "linux")).toBe(
     "/r/session.sock",
   );
-  expect(runtimeDir({ XDG_RUNTIME_DIR: "/run/user/1" }, "linux")).toBe(
-    "/run/user/1/pi-connect",
+  const xdg = mkdtempSync(join(tmpdir(), "pi-connect-xdg-"));
+  try {
+    expect(runtimeDir({ XDG_RUNTIME_DIR: xdg }, "linux", none)).toBe(
+      join(xdg, "pi-connect"),
+    );
+  } finally {
+    rmSync(xdg, { recursive: true, force: true });
+  }
+  // su without -: another user's XDG_RUNTIME_DIR doesn't count.
+  expect(runtimeDir({ XDG_RUNTIME_DIR: "/" }, "linux", none)).toBe(
+    `/tmp/pi-connect-${userInfo().uid}`,
   );
   expect(runtimeDir({}, "linux", none)).toBe(
     `/tmp/pi-connect-${userInfo().uid}`,

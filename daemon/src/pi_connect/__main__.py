@@ -20,8 +20,9 @@ from .state import state_dir
 log = logging.getLogger("pi_connect")
 
 PRUNE_EVERY_SECS = 3600
-#: Held locked while the daemon runs, with its pid: one daemon per user, and the
-#: extension stops this one by it where no service manager does (no systemd).
+#: In the state directory, which every copy for the user shares (the MLS store, the
+#: state): held locked while the daemon runs, with its pid. One daemon per user, and
+#: the extension stops this one by it where no service manager does (no systemd).
 PID_FILE = "pi-connectd.pid"
 
 
@@ -39,27 +40,29 @@ def hold_pid_file(directory: Path) -> int | None:
     return fd
 
 
-async def run(stop: asyncio.Event | None = None) -> None:
-    """Serve until SIGINT or SIGTERM, or until `stop` is set."""
+async def run(stop: asyncio.Event | None = None) -> bool:
+    """Serve until SIGINT or SIGTERM, or until `stop` is set. False, at once, when
+    another pi-connectd of this user runs."""
     directory = runtime_dir()
     ensure_private_dir(directory)
-    held = hold_pid_file(directory)
+    states = state_dir()
+    ensure_private_dir(states)
+    held = hold_pid_file(states)
     if held is None:
         # Two Pis starting it at once, or a service and a hand-started copy: the
-        # second must not take over the first's sockets.
-        log.info("pi-connectd is already running in %s", directory)
-        return
+        # second must not take over the first's sockets, or share its store.
+        log.warning("pi-connectd is already running (%s)", states / PID_FILE)
+        return False
     try:
-        await _serve(directory, stop)
+        await _serve(directory, states, stop)
+        return True
     finally:
         # The file stays: deleting it would let one daemon lock the deleted file while
         # another locks a new one. Its pid counts only while a daemon answers.
         os.close(held)
 
 
-async def _serve(directory: Path, stop: asyncio.Event | None) -> None:
-    states = state_dir()
-    ensure_private_dir(states)
+async def _serve(directory: Path, states: Path, stop: asyncio.Event | None) -> None:
     daemon = Daemon(directory, states)
     await daemon.start()
     log.info("pi-connectd %s listening in %s", __version__, directory)
@@ -91,10 +94,13 @@ def main() -> None:
     # The node calls its own runtime's API for every human operation: not news.
     logging.getLogger("httpx").setLevel(logging.WARNING)
     try:
-        asyncio.run(run())
+        ran = asyncio.run(run())
     except (SocketPathTooLongError, PermissionError) as e:
         log.error("%s", e)
         raise SystemExit(1) from None
+    if not ran:
+        # A failure, so that systemd tries the service again once the other copy is gone.
+        raise SystemExit(1)
 
 
 if __name__ == "__main__":

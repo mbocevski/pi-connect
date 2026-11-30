@@ -7,7 +7,14 @@
 
 import { execFile, spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, openSync } from "node:fs";
+import {
+  appendFileSync,
+  closeSync,
+  existsSync,
+  openSync,
+  statSync,
+  truncateSync,
+} from "node:fs";
 import {
   mkdir,
   readdir,
@@ -20,7 +27,7 @@ import { homedir, userInfo } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { AdminError, call } from "./admin.ts";
-import { runtimeDir, stateDir, USER_RUN } from "./paths.ts";
+import { mine, stateDir, USER_RUN } from "./paths.ts";
 import { VERSION } from "./version.ts";
 
 interface RunResult {
@@ -54,15 +61,44 @@ const run: Run = (cmd, args, env) =>
 const SERVICE = "pi-connect.service";
 /** In the state directory where no service manager runs the daemon: `{"bin"}`. */
 const UNMANAGED = "unmanaged.json";
-/** In the runtime directory: the running daemon's pid (the daemon's `PID_FILE`). */
+/** In the state directory: the running daemon's pid (the daemon's `PID_FILE`). */
 const PID_FILE = "pi-connectd.pid";
 /** Starts the daemon in a session of its own, so it outlives the shell and Pi. */
 type Start = (bin: string, log: string) => void;
 
+/** Past this, the log starts over when the daemon starts. */
+const LOG_MAX = 1024 * 1024;
+
 const startDetached: Start = (bin, log) => {
+  try {
+    if (statSync(log).size > LOG_MAX) truncateSync(log, 0);
+  } catch {
+    // no log yet
+  }
   const out = openSync(log, "a", 0o600);
   try {
-    spawn(bin, [], { detached: true, stdio: ["ignore", out, out] }).unref();
+    // As a service would: from home, and without the terminal's tmux, so sessions it
+    // starts go to its own tmux server. The PI_CONNECT_* settings stay: they say where
+    // its sockets and state are.
+    const { TMUX: _t, TMUX_PANE: _p, ...env } = process.env;
+    const child = spawn(bin, [], {
+      detached: true,
+      stdio: ["ignore", out, out],
+      cwd: homedir(),
+      env,
+    });
+    // A binary that can't run fails here, later: it must not take Pi down with it.
+    child.on("error", (e) => {
+      try {
+        appendFileSync(
+          log,
+          `pi-connect: couldn't start ${bin}: ${e.message}\n`,
+        );
+      } catch {
+        // nowhere to say it
+      }
+    });
+    child.unref();
   } finally {
     closeSync(out);
   }
@@ -144,6 +180,8 @@ export interface InstallOptions {
   start?: Start;
   /** How long to wait for linger to start the user's systemd, in ms. */
   busWait?: number;
+  /** How long an unmanaged daemon gets to stop after SIGTERM, in ms. */
+  stopWait?: number;
   /** Signals a process (stopping an unmanaged daemon before an update). */
   kill?: (pid: number, signal: NodeJS.Signals | 0) => void;
   arch?: string;
@@ -427,7 +465,8 @@ async function systemdService(
 ): Promise<void> {
   const user = userInfo().username;
   let sdEnv = env;
-  if (!env.XDG_RUNTIME_DIR) {
+  // `su` without `-` keeps another user's XDG_RUNTIME_DIR: as good as none.
+  if (!env.XDG_RUNTIME_DIR || !mine(env.XDG_RUNTIME_DIR)) {
     const dir = join(USER_RUN, String(userInfo().uid));
     const bus = join(dir, "bus");
     if (!exists(bus)) {
@@ -484,7 +523,7 @@ async function unmanaged(
 ): Promise<string> {
   const states = dirname(marker);
   await mkdir(states, { recursive: true, mode: 0o700 });
-  await stopUnmanaged(opts);
+  await stopUnmanaged(opts, states);
   await writeFile(marker, `${JSON.stringify({ bin })}\n`, { mode: 0o600 });
   const log = join(states, "pi-connectd.log");
   (opts.start ?? startDetached)(bin, log);
@@ -492,25 +531,44 @@ async function unmanaged(
 }
 
 /** Stop the daemon that runs without a service manager, if one answers. Its pid file
- *  counts only then: a stale pid may be anyone's. */
-async function stopUnmanaged(
-  opts: InstallOptions & { env: NodeJS.ProcessEnv },
-) {
+ *  counts only then: a stale pid may be anyone's. SIGTERM, then SIGKILL; one that
+ *  outlives both would keep answering as the old version, so that is an error. */
+async function stopUnmanaged(opts: InstallOptions, states: string) {
   const ready = opts.ready ?? daemonAnswers;
   if (!(await ready())) return;
   const kill = opts.kill ?? ((pid, sig) => process.kill(pid, sig));
-  const file = join(runtimeDir(opts.env, "linux"), PID_FILE);
+  const file = join(states, PID_FILE);
   const pid = Number((await readFile(file, "utf8").catch(() => "")).trim());
   if (!Number.isInteger(pid) || pid <= 1) return;
-  kill(pid, "SIGTERM");
-  for (let i = 0; i < 40; i++) {
+  const gone = () => {
     try {
       kill(pid, 0);
+      return false;
     } catch {
-      return; // gone
+      return true;
     }
-    await new Promise((r2) => setTimeout(r2, 250));
+  };
+  const goneWithin = async (ms: number) => {
+    const end = Date.now() + ms;
+    while (!gone() && Date.now() < end)
+      await new Promise((r2) => setTimeout(r2, 100));
+    return gone();
+  };
+  for (const [signal, wait] of [
+    ["SIGTERM", opts.stopWait ?? 10_000],
+    ["SIGKILL", 2_000],
+  ] as const) {
+    try {
+      kill(pid, signal);
+    } catch {
+      return; // gone already
+    }
+    if (await goneWithin(wait)) return;
   }
+  throw new AdminError(
+    `the running pi-connectd (pid ${pid}) didn't stop`,
+    `Stop it (kill ${pid}), then run /connect again.`,
+  );
 }
 
 /** Where no service manager runs the daemon (no systemd), start it when Pi starts and
@@ -518,11 +576,13 @@ async function stopUnmanaged(
 export async function revive(
   opts: Pick<
     InstallOptions,
-    "env" | "home" | "ready" | "start" | "platform"
+    "env" | "home" | "ready" | "start" | "platform" | "exists"
   > = {},
 ): Promise<boolean> {
   const platform = opts.platform ?? process.platform;
   if (platform !== "linux") return false;
+  // With systemd the service runs it, even if a marker came here in a shared home.
+  if ((opts.exists ?? existsSync)("/run/systemd/system")) return false;
   const env = opts.env ?? process.env;
   const marker = join(
     stateDir(env, platform, opts.home ?? homedir()),

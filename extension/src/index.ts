@@ -193,7 +193,7 @@ export default function piConnect(pi: ExtensionAPI): void {
     revive().catch(() => {});
     patchDialogs(c);
     client = new DaemonClient({
-      path: socketPath(),
+      path: () => socketPath(),
       hello: { ext: VERSION },
       onReady: (s) => {
         const { t: _t, ...rest } = info(c);

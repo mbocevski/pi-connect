@@ -422,6 +422,7 @@ test("without systemd it runs the daemon itself, and Pi starts it again after a 
     platform: "linux" as const,
     env,
     home,
+    exists: () => false,
     start: (b: string) => again.push(b),
   };
   assert.equal(await revive({ ...opts, ready: async () => true }), false);
@@ -440,9 +441,9 @@ test("without systemd it runs the daemon itself, and Pi starts it again after a 
 
 test("an update without systemd stops the running daemon first", async () => {
   home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
-  const rt = join(home, "rt");
-  mkdirSync(rt);
-  writeFileSync(join(rt, "pi-connectd.pid"), "4242\n");
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  writeFileSync(join(states, "pi-connectd.pid"), "4242\n");
   const { r } = fakeRun({}, { "uv tool dir --bin": home });
   const signals: [number, string | 0][] = [];
   let alive = true;
@@ -450,7 +451,7 @@ test("an update without systemd stops the running daemon first", async () => {
   await install({
     run: r,
     platform: "linux",
-    env: { PI_CONNECT_RUNTIME_DIR: rt, XDG_STATE_HOME: join(home, "state") },
+    env: { XDG_STATE_HOME: join(home, "state") },
     home,
     source: "/s",
     exists: () => false,
@@ -463,10 +464,8 @@ test("an update without systemd stops the running daemon first", async () => {
     start: () =>
       order.push(alive ? "started while the old one ran" : "started"),
   });
-  assert.deepEqual(signals, [
-    [4242, "SIGTERM"],
-    [4242, 0],
-  ]);
+  assert.deepEqual(signals[0], [4242, "SIGTERM"]);
+  assert.ok(!signals.some(([, sig]) => sig === "SIGKILL")); // it stopped in time
   assert.deepEqual(order, ["started"]);
 });
 
@@ -520,4 +519,88 @@ test("a shell from su or sudo reaches the user's systemd, or says how to", async
   );
   assert.ok(ran.some((l) => l.startsWith("loginctl enable-linger")));
   assert.ok(!ran.some((l) => l.startsWith("systemctl")));
+});
+
+test("a daemon that ignores SIGTERM gets SIGKILL; one that outlives both is an error", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  writeFileSync(join(states, "pi-connectd.pid"), "4242\n");
+  const { r } = fakeRun({}, { "uv tool dir --bin": home });
+  const base = {
+    run: r,
+    platform: "linux" as const,
+    env: { XDG_STATE_HOME: join(home, "state") },
+    home,
+    source: "/s",
+    exists: () => false,
+    ready: async () => true,
+    stopWait: 0,
+  };
+  const sent: (string | 0)[] = [];
+  let alive = true;
+  const started: string[] = [];
+  await install({
+    ...base,
+    kill: (_pid, sig) => {
+      if (sig !== 0) sent.push(sig);
+      if (sig === "SIGKILL") alive = false;
+      else if (sig === 0 && !alive) throw new Error("ESRCH");
+    },
+    start: (b) => started.push(b),
+  });
+  assert.deepEqual(sent, ["SIGTERM", "SIGKILL"]);
+  assert.equal(started.length, 1);
+
+  const never: string[] = [];
+  await assert.rejects(
+    install({ ...base, kill: () => {}, start: (b) => never.push(b) }),
+    (e: AdminError) => /didn't stop/.test(e.message) && /kill 4242/.test(e.fix),
+  );
+  assert.deepEqual(never, []); // the old one still runs: no second copy
+});
+
+test("a saved daemon that can't run doesn't take Pi down", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const states = join(home, "state", "pi-connect");
+  mkdirSync(states, { recursive: true });
+  const bin = join(home, "pi-connectd");
+  writeFileSync(bin, "not a program", { mode: 0o644 }); // no exec bit: EACCES
+  writeFileSync(join(states, "unmanaged.json"), JSON.stringify({ bin }));
+  const started = await revive({
+    platform: "linux",
+    env: { XDG_STATE_HOME: join(home, "state") },
+    home,
+    exists: () => false,
+    ready: async () => false,
+  });
+  assert.equal(started, true);
+  await new Promise((r) => setTimeout(r, 200)); // spawn's error comes later
+  assert.match(
+    readFileSync(join(states, "pi-connectd.log"), "utf8"),
+    /couldn't start/,
+  );
+});
+
+test("su without -: another user's XDG_RUNTIME_DIR is as good as none", async () => {
+  home = mkdtempSync(join(tmpdir(), "pi-connect-home-"));
+  const seen: (NodeJS.ProcessEnv | undefined)[] = [];
+  const { r: base } = fakeRun(
+    {},
+    { "uv tool dir --bin": "/b", "loginctl show-user": "yes" },
+  );
+  const r: Run = async (cmd, args, env) => {
+    if (cmd === "systemctl") seen.push(env);
+    return base(cmd, args, env);
+  };
+  await install({
+    run: r,
+    platform: "linux",
+    env: { XDG_RUNTIME_DIR: "/" }, // root's, not ours
+    home,
+    source: "/s",
+    ready: async () => true,
+    exists: () => true,
+  });
+  assert.equal(seen[0]?.XDG_RUNTIME_DIR, `/run/user/${userInfo().uid}`);
 });

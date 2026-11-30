@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import contextlib
 import os
 import sys
 from pathlib import Path
@@ -26,13 +25,19 @@ def runtime_dir() -> Path:
     if sys.platform == "darwin":
         return Path.home() / "Library" / "Application Support" / "pi-connect"
     xdg = os.environ.get("XDG_RUNTIME_DIR")
-    if xdg:
+    if xdg and _mine(Path(xdg)):  # su without - keeps another user's
         return Path(xdg) / "pi-connect"
     user_run = Path(USER_RUN) / str(os.getuid())
-    with contextlib.suppress(OSError):
-        if user_run.stat().st_uid == os.getuid():
-            return user_run / "pi-connect"
+    if _mine(user_run):
+        return user_run / "pi-connect"
     return Path(f"/tmp/pi-connect-{os.getuid()}")  # noqa: S108 (0700, checked in ensure_private_dir)
+
+
+def _mine(path: Path) -> bool:
+    try:
+        return path.stat().st_uid == os.getuid()
+    except OSError:
+        return False
 
 
 def ensure_private_dir(path: Path) -> None:

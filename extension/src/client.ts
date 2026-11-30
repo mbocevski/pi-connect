@@ -20,7 +20,9 @@ export type Status = {
 };
 
 export interface ClientOptions {
-  path: string;
+  /** The session socket, or how to find it: asked again on each attempt, since
+   *  installing the daemon can change where it is (linger makes /run/user/<uid>). */
+  path: string | (() => string);
   hello: Omit<Msg, "t" | "proto">;
   /** Called once per connection, after the daemon's welcome: send register and snapshot here. */
   onReady: (send: (msg: Msg) => void) => void;
@@ -78,7 +80,10 @@ export class DaemonClient {
   private connect(): void {
     if (this.closed) return;
     this.opts.onStatus?.({ state: "connecting" });
-    const sock = createConnection(this.opts.path);
+    const where = this.opts.path;
+    const sock = createConnection(
+      typeof where === "function" ? where() : where,
+    );
     this.sock = sock;
     this.buffer = "";
     sock.setEncoding("utf8");
