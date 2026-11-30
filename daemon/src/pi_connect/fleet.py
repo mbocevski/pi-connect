@@ -696,12 +696,29 @@ class Machine:
                         del self.state.hosts[old]
                         self.device.hosts.pop(old, None)
                         await self._abandon(old)
-                self.state.hosts[gid] = {"identity": host, "name": host_name}
-                self.device.add_host(gid, host, host_name)
-                self.save()
-                self._spawn(self._catch_up(gid))
+                if not await self._in_our_fleet(host):
+                    # Removed while this device was joining: the fleet's removal came
+                    # first, so forget() never saw this group.
+                    await self._abandon(gid)
+                else:
+                    self.state.hosts[gid] = {"identity": host, "name": host_name}
+                    self.device.add_host(gid, host, host_name)
+                    self.save()
+                    self._spawn(self._catch_up(gid))
         event = self._joined.setdefault(gid, asyncio.Event())
         event.set()
+
+    async def _in_our_fleet(self, identity: str) -> bool:
+        """Whether `identity` is still in this machine's fleet, or in the one it is
+        moving out of (ADR-005); True when that can't be told now."""
+        try:
+            for fleet in (self.state.fleet, self.state.previous_fleet):
+                if fleet and await self.role(fleet, identity) is not None:
+                    return True
+        except Exception:
+            log.warning("couldn't check whether a host is still in the fleet; keeping it")
+            return True
+        return not self.state.fleet
 
     async def _catch_up(self, gid: str) -> None:
         """Ask a host for its sessions and what this device lacks of their journals (on
