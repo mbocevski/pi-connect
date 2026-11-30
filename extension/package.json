@@ -1,6 +1,6 @@
 {
   "name": "pi-connect",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Your Pi sessions on every machine and device you own, end to end encrypted over AgentConnect",
   "license": "Apache-2.0",
   "type": "module",

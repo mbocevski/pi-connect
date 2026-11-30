@@ -9,6 +9,14 @@ preview them.
 
 <!-- towncrier release notes start -->
 
+## [0.1.1] - 2026-11-30
+
+### Fixed
+
+- A device that was still joining a machine's group when that machine was removed from the fleet leaves the group, instead of keeping the removed machine.
+- A device's request to start or resume Pi on another machine starts it once, even when tmux is slow enough that the runtime delivers the request again, and the device gets the answer.
+
+
 ## [0.1.0] - 2026-11-30
 
 ### Added
