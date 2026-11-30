@@ -1,0 +1,3 @@
+# Required status checks for merging into main.
+# Read by scripts/apply-ruleset.sh. `check` is the one job in .github/workflows/ci.yml.
+check
