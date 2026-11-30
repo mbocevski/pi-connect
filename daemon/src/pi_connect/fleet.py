@@ -47,6 +47,11 @@ MOVE_TTL_SECS = 7 * 24 * 3600
 MOVE_KEEP_SECS = 7 * 24 * 3600
 #: Start and resume request ids remembered, so a repeat delivery starts nothing.
 SPAWN_IDS_KEPT = 256
+#: The answer to a start claimed before a restart, whose outcome is unknown.
+RESTARTED = (
+    "pi-connectd restarted while starting Pi, so it may be running; "
+    "check this machine's sessions before trying again"
+)
 #: Longest member name kept.
 MAX_NAME = 64
 
@@ -89,8 +94,8 @@ class Machine:
         self._introduced: set[str] = set(state.introduced)
         #: A move is being finished now (`state.moving`).
         self._finishing = False
-        #: Answers to start and resume requests, by request id, newest last.
-        self._spawned: dict[str, dict[str, Any]] = {}
+        #: Start and resume requests whose tmux is running now, by request id.
+        self._starting: set[str] = set()
         #: Groups this machine wants to leave once it may (the owner leaves last).
         self._leaving: set[str] = set()
         #: Pairings in progress, by pair group.
@@ -783,7 +788,8 @@ class Machine:
                 self.streamer.watch(p["session"], msg.sender.identity, sender, msg, on=on)
                 continue
             if p.get("t") in ("new_session", "resume"):
-                answers.append(await self._once(p))
+                if (answer := self._once(p)) is not None:
+                    answers.append(answer)
                 continue
             if p.get("t") == "catchup" and p.get("session") == "*":
                 # Only what the device lacks: after a short blip, that is little or nothing.
@@ -806,20 +812,49 @@ class Machine:
         for answer in answers:
             self._host.enqueue(answer)
 
-    async def _once(self, p: dict[str, Any]) -> dict[str, Any]:
-        """Start or resume Pi once per request id, whatever reaches us twice."""
+    def _once(self, p: dict[str, Any]) -> dict[str, Any] | None:
+        """Start or resume Pi at most once per request id, whatever reaches us twice.
+
+        The id is claimed, and saved, before tmux runs, and tmux runs in the
+        background: a handler held up past the runtime's timeout is cancelled and its
+        message delivered again, which must not start Pi again. The answer goes out
+        when tmux is done; a repeat gets the same answer, or none while it runs.
+        """
         request = p.get("id")
-        if isinstance(request, str) and request in self._spawned:
-            return self._spawned[request]
-        if p.get("t") == "resume":
-            answer = await self._resume_for(p)
-        else:
-            answer = await self._spawn_for(p)
-        if isinstance(request, str):
-            self._spawned[request] = answer
-            while len(self._spawned) > SPAWN_IDS_KEPT:
-                del self._spawned[next(iter(self._spawned))]
-        return answer
+        if not isinstance(request, str):
+            self._spawn(self._start_and_answer(None, p))
+            return None
+        spawned = self.state.spawned
+        if request in spawned:
+            if spawned[request] or request in self._starting:
+                return spawned[request] or None
+            # Claimed before a restart that came before the answer: Pi may be running.
+            answer = {"t": "spawned", "id": request, "ok": False, "error": RESTARTED}
+            spawned[request] = answer
+            self.save()
+            return answer
+        spawned[request] = {}
+        while len(spawned) > SPAWN_IDS_KEPT:
+            del spawned[next(iter(spawned))]
+        self._starting.add(request)
+        self.save()
+        self._spawn(self._start_and_answer(request, p))
+        return None
+
+    async def _start_and_answer(self, request: str | None, p: dict[str, Any]) -> None:
+        try:
+            if p.get("t") == "resume":
+                answer = await self._resume_for(p)
+            else:
+                answer = await self._spawn_for(p)
+        finally:
+            if request is not None:
+                self._starting.discard(request)
+        if request is not None and request in self.state.spawned:
+            self.state.spawned[request] = answer
+            self.save()
+        if self._host is not None:
+            self._host.enqueue(answer)
 
     async def _spawn_for(self, p: dict[str, Any]) -> dict[str, Any]:
         answer: dict[str, Any] = {"t": "spawned", "id": p.get("id"), "cwd": p.get("cwd")}
