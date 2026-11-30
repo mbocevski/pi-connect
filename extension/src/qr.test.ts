@@ -39,8 +39,9 @@ function decode(text: string): string | undefined {
 }
 
 test("what it encodes, a reader decodes, at every version it makes", () => {
+  // Made up: the shape and length of a real invite link, for the QR sizes.
   const link =
-    "https://connect.yggdrasill.network/i/Q4nsMS78EcqOVOwrlG5o7w#v=0&s=d60Hx1fAgPNvlQvMFxQsLlJUfcpnHckyY_Uz2EmyI8Y";
+    "https://connect.relay.example.org/i/EXAMPLE0invite0id00000#v=0&s=EXAMPLE0not0a0real0secret000000000000000000";
   const sizes = new Set<number>();
   for (const text of [
     "x",

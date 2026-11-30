@@ -209,7 +209,7 @@ test("first run: installs, asks for the relay and the role, then pairs", async (
   assert.ok(installed);
   assert.deepEqual(
     d.calls.filter((r) => r.op === "setup"),
-    [{ op: "setup", relay: "wss://connect.yggdrasill.network", device: true }],
+    [{ op: "setup", relay: SUGGESTED_RELAY, device: true }],
   );
   assert.ok(!ui.shown.some((x) => x.kind === "input"));
   assert.match(ui.shown[1].title, /^Which relay/);

@@ -105,3 +105,7 @@ change type slug message:
 # Preview the changelog entries waiting for the next release
 changelog:
     {{mx}} towncrier build --draft --version Unreleased
+
+# Sync .github/rulesets/main.json and the required checks to GitHub (needs gh, as an admin)
+apply-ruleset:
+    scripts/apply-ruleset.sh
