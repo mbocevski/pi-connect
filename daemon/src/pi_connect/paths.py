@@ -2,17 +2,23 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import sys
 from pathlib import Path
+
+#: Where systemd makes each user's runtime directory.
+USER_RUN = "/run/user"
 
 
 def runtime_dir() -> Path:
     """The directory holding `session.sock` and `admin.sock`.
 
     `PI_CONNECT_RUNTIME_DIR` wins; then `$XDG_RUNTIME_DIR/pi-connect` on Linux and
-    `~/Library/Application Support/pi-connect` on macOS. Must match the extension's
-    `socketPath()`.
+    `~/Library/Application Support/pi-connect` on macOS. Without `XDG_RUNTIME_DIR` (a
+    shell from su or sudo, or no systemd at all): `/run/user/<uid>` when systemd made it
+    for this user, as it does for the user service, else `/tmp`. Must match the
+    extension's `runtimeDir()`.
     """
     override = os.environ.get("PI_CONNECT_RUNTIME_DIR")
     if override:
@@ -22,6 +28,10 @@ def runtime_dir() -> Path:
     xdg = os.environ.get("XDG_RUNTIME_DIR")
     if xdg:
         return Path(xdg) / "pi-connect"
+    user_run = Path(USER_RUN) / str(os.getuid())
+    with contextlib.suppress(OSError):
+        if user_run.stat().st_uid == os.getuid():
+            return user_run / "pi-connect"
     return Path(f"/tmp/pi-connect-{os.getuid()}")  # noqa: S108 (0700, checked in ensure_private_dir)
 
 

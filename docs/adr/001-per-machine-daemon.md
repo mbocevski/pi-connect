@@ -81,7 +81,11 @@ pi-connect CLI (the human) ─ admin socket ──┘    ├─ AgentConnect run
   the provenance, before anything runs.
 - **Service.** A `systemd --user` unit on Linux (with linger, so it runs
   without a login session) and a launchd agent on macOS, written and enabled
-  by `/connect`. It runs whether or not any Pi does.
+  by `/connect`. It runs whether or not any Pi does. Where Linux runs without
+  systemd (containers, cloud VMs such as Firecracker microVMs), `/connect`
+  starts it detached instead, and Pi starts it again when it opens and the
+  daemon doesn't answer. One daemon per user either way: it holds a lock on
+  `pi-connectd.pid` in its runtime directory, and a second copy exits.
 - **State.** One data directory, `~/.local/state/pi-connect/`: the
   AgentConnect data directory (its MLS store and runtime database, both
   SQLCipher-encrypted), `state.json` (settings and groups, no secrets) and

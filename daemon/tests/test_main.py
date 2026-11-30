@@ -1,4 +1,5 @@
 import asyncio
+import os
 from pathlib import Path
 
 import pytest
@@ -32,3 +33,30 @@ def test_the_daemon_binary_also_runs_the_cli(monkeypatch, capsys):
     with pytest.raises(SystemExit):
         daemon.main()
     assert "pi-connect" in capsys.readouterr().out
+
+
+async def test_a_second_daemon_leaves_the_first_alone(tmp_path: Path, monkeypatch):
+    """Without a service manager two Pis may start it at once: one runs, and the other
+    exits without touching its sockets."""
+    monkeypatch.setenv("PI_CONNECT_RUNTIME_DIR", str(tmp_path / "rt"))
+    stop = asyncio.Event()
+    first = asyncio.create_task(daemon.run(stop))
+    sock = tmp_path / "rt" / "session.sock"
+    async with asyncio.timeout(2):
+        while not sock.exists():  # noqa: ASYNC110 (the server binds on its own task)
+            await asyncio.sleep(0.01)
+    pid = (tmp_path / "rt" / daemon.PID_FILE).read_text().strip()
+    assert pid == str(os.getpid())
+    inode = sock.stat().st_ino
+    await asyncio.wait_for(daemon.run(asyncio.Event()), 2)  # returns at once
+    assert sock.stat().st_ino == inode
+    stop.set()
+    await asyncio.wait_for(first, 2)
+    # The lock went with the first: a new daemon may run.
+    again = asyncio.Event()
+    third = asyncio.create_task(daemon.run(again))
+    async with asyncio.timeout(2):
+        while not sock.exists():  # noqa: ASYNC110
+            await asyncio.sleep(0.01)
+    again.set()
+    await asyncio.wait_for(third, 2)
