@@ -53,7 +53,7 @@ const run: Run = (cmd, args, env) =>
 
 const SERVICE = "pi-connect.service";
 /** In the state directory where no service manager runs the daemon: `{"bin"}`. */
-export const UNMANAGED = "unmanaged.json";
+const UNMANAGED = "unmanaged.json";
 /** In the runtime directory: the running daemon's pid (the daemon's `PID_FILE`). */
 const PID_FILE = "pi-connectd.pid";
 /** Starts the daemon in a session of its own, so it outlives the shell and Pi. */
