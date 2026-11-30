@@ -24,6 +24,9 @@ log = logging.getLogger(__name__)
 
 MessageHandler = Callable[[Message, Group], Awaitable[None]]
 EventHandler = Callable[[Event, Group | None], Awaitable[None]]
+#: How long the runtime lets a handler run before it cancels it and delivers the
+#: message again (AgentConnect's own default).
+HANDLER_TIMEOUT_SECS = 120
 
 
 class HumanApiError(Exception):
@@ -46,7 +49,11 @@ class Node:
         self.name = name
         data_dir.mkdir(mode=0o700, parents=True, exist_ok=True)
         config = data_dir / "pi-connect.toml"
-        config.write_text('[daemon]\nkeystore = "file"\n', encoding="utf-8")
+        config.write_text(
+            '[daemon]\nkeystore = "file"\n\n'
+            f"[sdk]\nhandler_timeout_secs = {HANDLER_TIMEOUT_SECS}\n",
+            encoding="utf-8",
+        )
         self.ac = AgentConnect.embedded(
             data_dir=data_dir, relay=relay, display_name=name, config=config
         )

@@ -7,7 +7,7 @@ from typing import Any
 
 import pytest
 
-from pi_connect import cli
+from pi_connect import cli, fleet, node
 from pi_connect.daemon import Daemon
 
 from .helpers import FakePi, eventually
@@ -319,3 +319,38 @@ async def test_following_every_session_streams_the_list_as_it_changes(daemons, r
     assert msg["remote"][0]["machine"] == "devbox"
     assert msg["remote"][0]["online"] is True
     writer.close()
+
+
+async def test_a_slow_start_runs_once_when_the_handler_times_out(relay, short_tmp, monkeypatch):
+    """A start that outlives the runtime's handler timeout is delivered again; Pi must
+    still start once for its request id."""
+    monkeypatch.setattr(node, "HANDLER_TIMEOUT_SECS", 1)
+    starts: list[Any] = []
+
+    async def slow_spawn(_launcher: Any, cwd: Any, **_kw: Any) -> None:
+        starts.append(cwd)
+        await asyncio.sleep(2.5)  # tmux held up past the handler timeout
+
+    monkeypatch.setattr(fleet, "spawn", slow_spawn)
+    made = {}
+    for name in ("laptop", "devbox"):
+        r, s = short_tmp / name / "rt", short_tmp / name / "st"
+        r.mkdir(parents=True)
+        made[name] = d = Daemon(r, s, machine_name=name, flush_secs=0.2)
+        await d.start()
+    try:
+        laptop, devbox = await paired(made, relay)
+        devbox.registry.register(
+            FakePi(), {"t": "register", "session": "s1", "name": "x", "cwd": "/w"}
+        )
+        machine = laptop.machine
+        assert machine is not None
+        await eventually(lambda: machine.device.hosts)
+        [group] = machine.device.hosts
+        [started] = await admin(rt(laptop), {"op": "new_session", "group": group, "cwd": "/w"})
+        await asyncio.sleep(4)  # room for any redelivery to start Pi again
+        assert starts == ["/w"]
+        assert started == {"ok": True, "cwd": "/w"}
+    finally:
+        for d in made.values():
+            await d.close()

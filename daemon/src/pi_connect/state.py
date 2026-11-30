@@ -62,6 +62,9 @@ class State:
     moving: dict[str, Any] | None = None
     #: How Pi runs here (spawn.Launcher), so a device can start a session after a restart.
     launcher: dict[str, Any] | None = None
+    #: Start and resume requests by id, newest last, with their answers ({} while
+    #: starting): a request delivered again starts nothing.
+    spawned: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     @classmethod
     def load(cls, directory: Path) -> State:
