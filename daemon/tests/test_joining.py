@@ -4,6 +4,7 @@ import asyncio
 from types import SimpleNamespace
 from typing import Any
 
+from pi_connect import fleet
 from pi_connect.fleet import Machine
 from pi_connect.registry import Registry
 from pi_connect.state import State
@@ -117,3 +118,30 @@ async def test_news_that_comes_while_a_host_is_checked_is_kept(tmp_path):
     assert not m._joining
     for task in m._tasks:
         task.cancel()
+
+
+async def test_a_held_message_that_fails_is_tried_again_and_loses_no_other(tmp_path, monkeypatch):
+    monkeypatch.setattr(fleet, "EARLY_RETRY_SECS", (0.0, 0.0))
+    accepted: list[str] = []
+
+    class Flaky(Node):
+        async def group(self, gid: str) -> dict[str, Any]:
+            return {"members": [{"identity": "laptop-id", "role": "owner", "self": False}]}
+
+        async def accept(self, link: str) -> None:
+            accepted.append(link)
+            if len(accepted) == 1:
+                raise RuntimeError("relay hiccup")
+
+    m = device(tmp_path, Flaky([]))
+    m.identity = "phone-id"
+    m.state.fleet = None
+    m._entering.add("fleet")
+    invite = {"t": "invite", "group": "g", "for": "phone-id", "link": "l", "host": "h"}
+    await m._on_message(message("laptop-id", invite), group("fleet"))
+    await m._on_message(message("laptop-id", {"t": "member", "name": "laptop"}), group("fleet"))
+    m.state.fleet = "fleet"
+    await m.deliver_early("fleet")  # doesn't raise: a pairing that awaits it goes on
+    assert m.state.names == {"laptop-id": "laptop"}
+    await asyncio.gather(*m._tasks)
+    assert accepted == ["l", "l"]

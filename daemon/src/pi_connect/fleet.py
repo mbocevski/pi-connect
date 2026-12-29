@@ -54,6 +54,8 @@ RESTARTED = (
 )
 #: Messages held per group until this machine knows what the group is.
 EARLY_KEPT = 256
+#: The waits before a held message that failed is tried again.
+EARLY_RETRY_SECS = (1.0, 5.0, 15.0, 60.0, 300.0)
 #: Longest member name kept.
 MAX_NAME = 64
 
@@ -806,10 +808,33 @@ class Machine:
         return pairing or gid in self._joining or gid in self._entering
 
     async def deliver_early(self, gid: str) -> None:
-        """Handle what a group sent before it was registered, in order."""
+        """Handle what a group sent before it was registered, in order. Never raises: the
+        runtime counts these as handled, so what fails is tried again here."""
         self._entering.discard(gid)
-        for msg, group in self._early.pop(gid, []):
-            await self._on_message(msg, group)
+        held = self._early.get(gid, [])
+        failed = []
+        while held:
+            try:
+                await self._on_message(*held[0])
+            except Exception:
+                log.warning("a held message failed; trying it again", exc_info=True)
+                failed.append(held[0])
+            held.pop(0)  # only now: a cancelled run leaves the rest for the next
+        self._early.pop(gid, None)
+        if failed:
+            self._spawn(self._retry_early(failed))
+
+    async def _retry_early(self, failed: list[tuple[Message, Group]]) -> None:
+        for msg, group in failed:
+            for delay in EARLY_RETRY_SECS:
+                await asyncio.sleep(delay)
+                try:
+                    await self._on_message(msg, group)
+                    break
+                except Exception:
+                    log.warning("a held message failed again", exc_info=True)
+            else:
+                log.error("dropping a held message after %d tries", len(EARLY_RETRY_SECS) + 1)
 
     def _on_news(self, group: str, msg: dict[str, Any]) -> None:
         """A host says a session needs the person: tell them in every Pi open here."""

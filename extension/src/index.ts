@@ -226,6 +226,7 @@ export default function piConnect(pi: ExtensionAPI): void {
           watchers = [];
           relayDown = false;
           inFleet = false;
+          pairAgain = false;
         }
         updateNeeded = status.state === "ready" && status.update === true;
         footer();
