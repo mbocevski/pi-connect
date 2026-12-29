@@ -9,6 +9,18 @@ preview them.
 
 <!-- towncrier release notes start -->
 
+## [0.2.0] - 2026-12-29
+
+### Changed
+
+- AgentConnect 0.2.3, with its security fixes. It can't read the data of AgentConnect 0.1: upgrade every machine, then pair them again. The old data is kept as agentconnect-0.1 in the state directory.
+
+### Fixed
+
+- Pairing no longer hangs now and then because a message arrived before the machine knew it had joined the group.
+- The daemon's tests no longer stop the tmux server they are run from.
+
+
 ## [0.1.1] - 2026-11-30
 
 ### Fixed
