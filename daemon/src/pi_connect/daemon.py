@@ -10,6 +10,8 @@ import socket
 from pathlib import Path
 from typing import Any
 
+from agentconnect_sdk import SchemaTooOldError
+
 from . import __version__
 from .admin import AdminError, AdminServer, Reply
 from .fleet import Machine
@@ -105,9 +107,32 @@ class Daemon:
         if self._flush_secs is not None:
             kwargs["flush_secs"] = self._flush_secs
         machine = Machine(self.state, self.state_dir, self.registry, **kwargs)
-        await machine.start()
+        try:
+            await machine.start()
+        except SchemaTooOldError:
+            self._set_aside(machine.node.data_dir)
+            machine = Machine(self.state, self.state_dir, self.registry, **kwargs)
+            await machine.start()
         self.machine = machine
         log.info("connected as %s on %s", self.state.machine, self.state.relay)
+
+    def _set_aside(self, data_dir: Path) -> None:
+        """AgentConnect 0.2 can't read what 0.1 kept, and its groups can't be carried
+        over: keep the old directory under another name and start outside any fleet."""
+        kept = data_dir.with_name(f"{data_dir.name}-0.1")
+        n = 1
+        while kept.exists():
+            n += 1
+            kept = data_dir.with_name(f"{data_dir.name}-0.1.{n}")
+        # The state first: stopped in between, the next start finds the old directory again.
+        self.state = self.state.without_fleet()
+        self.state.save(self.state_dir)
+        data_dir.rename(kept)
+        log.warning(
+            "AgentConnect was upgraded and can't read this machine's old data (kept in %s). "
+            "Pair this machine again: /connect in Pi, or pi-connect pair.",
+            kept,
+        )
 
     def _on_registry(self, event: tuple[str, Any, Any]) -> None:
         kind, _sid, data = event

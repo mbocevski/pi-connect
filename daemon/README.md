@@ -29,6 +29,12 @@ just test-daemon                                     # tests
 `$XDG_RUNTIME_DIR/pi-connect`), and `PI_CONNECT_STATE_DIR` where the state and
 AgentConnect's data directory live (default `~/.local/state/pi-connect`).
 
+Upgrading from pi-connect 0.1: AgentConnect 0.2 can't read the data of 0.1. The
+daemon keeps the old directory as `agentconnect-0.1` in the state directory, and
+the machine starts outside any fleet, with its relay, name and session history.
+Upgrade every machine, then pair them again. Delete `agentconnect-0.1` once you
+no longer need it: it holds old keys.
+
 Pairing two machines by hand:
 
 ```sh

@@ -147,6 +147,7 @@ async def test_a_lost_owner_is_left_behind_when_the_fleet_moves(machines):
     assert await phone.owned_by(laptop.identity)
     with pytest.raises(PermissionError, match="owns"):
         await phone.remove(laptop.identity)
+    old_groups = {devbox.state.host_group, box.state.host_group}
 
     new_fleet = await phone.migrate(laptop.identity)
     assert phone.state.fleet == new_fleet
@@ -156,7 +157,8 @@ async def test_a_lost_owner_is_left_behind_when_the_fleet_moves(machines):
     # Each host's new group reaches the phone, the old ones are dropped, the laptop is gone.
     def moved() -> bool:
         new_groups = {devbox.state.host_group, box.state.host_group}
-        return None not in new_groups and set(phone.state.hosts) == new_groups
+        # A host is in the new fleet a moment before its sessions leave the old group.
+        return not new_groups & {None, *old_groups} and set(phone.state.hosts) == new_groups
 
     await eventually(moved)
     assert await phone.role(new_fleet, laptop.identity) is None

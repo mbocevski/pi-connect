@@ -82,5 +82,11 @@ class State:
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
         tmp.replace(directory / STATE_FILE)
 
+    def without_fleet(self) -> State:
+        """This machine's own settings only: what outlives its AgentConnect identity."""
+        return State(
+            relay=self.relay, machine=self.machine, device=self.device, launcher=self.launcher
+        )
+
     def public(self) -> dict[str, Any]:
         return asdict(self)
