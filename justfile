@@ -83,7 +83,7 @@ release version:
     git diff --quiet
     git diff --cached --quiet
     {{mx}} uv version {{version}} --directory daemon
-    {{ext}} version {{version}} --no-git-tag-version
+    {{ext}} version {{version}} --no-git-tag-version --no-git-checks
     {{mx}} towncrier build --yes --version {{version}}
     git add -A
     git commit -m "chore(release): {{version}}"
