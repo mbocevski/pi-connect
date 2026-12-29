@@ -281,6 +281,18 @@ test("a machine in a fleet says so in the footer, and loses it with the daemon",
   await until(() => pi.status.get("pi-connect") === undefined);
 });
 
+test("a machine that lost its fleet to an upgrade says to pair again", async () => {
+  await start();
+  await command(
+    { t: "status", relay: "up", fleet: false, pair_again: true },
+    () => pi.status.get("pi-connect") === "⇄ pair again",
+  );
+  await command(
+    { t: "status", relay: "up", fleet: true, pair_again: false },
+    () => pi.status.get("pi-connect") === "⇄ connected",
+  );
+});
+
 test("an older daemon shows as an update in the footer", async () => {
   daemon.welcome = { update: true };
   await start();

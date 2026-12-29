@@ -82,6 +82,9 @@ export const JOIN = "Use a link from another machine";
 export const SESSIONS = "Sessions on other machines";
 export const PAIR = "Pair another machine";
 export const STATUS = "Status";
+export const PAIR_AGAIN =
+  "pi-connect: the upgrade can't use this machine's old pairing. " +
+  "Upgrade your other machines too, then pair them again.";
 export const START = "Start a session on another machine";
 export const REMOVE = "Remove a machine";
 const OTHER_DIR = "Another directory…";
@@ -133,6 +136,7 @@ export class Connect {
       if (!status) return;
     }
     if (!status.in_fleet) {
+      if (status.pair_again) this.ui.notify(PAIR_AGAIN, "warning");
       await this.pair();
       return;
     }

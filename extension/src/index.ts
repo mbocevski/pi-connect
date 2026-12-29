@@ -48,6 +48,8 @@ export default function piConnect(pi: ExtensionAPI): void {
   let relayDown = false;
   /** The daemon is older than this extension: /connect updates it. */
   let updateNeeded = false;
+  /** An upgrade cost this machine its fleet: the footer says to pair it again. */
+  let pairAgain = false;
   /** This machine is in a fleet: the footer says it is connected. */
   let inFleet = false;
   let state: "idle" | "working" | "waiting" = "idle";
@@ -72,7 +74,9 @@ export default function piConnect(pi: ExtensionAPI): void {
           ? "⇄ update"
           : inFleet
             ? "⇄ connected"
-            : undefined;
+            : pairAgain
+              ? "⇄ pair again"
+              : undefined;
     ctx.ui.setStatus(STATUS_KEY, text);
   }
 
@@ -128,6 +132,7 @@ export default function piConnect(pi: ExtensionAPI): void {
       case "status":
         relayDown = msg.relay === "down";
         inFleet = msg.fleet === true;
+        pairAgain = msg.pair_again === true;
         footer();
         return;
       case "notify": {

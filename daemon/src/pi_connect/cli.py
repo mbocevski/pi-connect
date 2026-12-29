@@ -73,6 +73,8 @@ def cmd_status(_args: argparse.Namespace) -> None:
     link = "connected" if s.get("connected") else "offline"
     print(f"relay   {s['relay']} ({link})")
     print(f"fleet   {', '.join(s.get('members') or []) or 'not paired yet'}")
+    if s.get("pair_again"):
+        print("pi-connect was upgraded and can't use its old pairing: run pi-connect pair")
     print(f"here    {s['sessions']} Pi session(s)")
 
 

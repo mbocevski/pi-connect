@@ -37,7 +37,12 @@ async def test_old_data_is_set_aside_and_the_machine_starts_outside_a_fleet(
         assert daemon.machine is not None
         assert daemon.machine.state is daemon.state
         assert (tmp_path / "agentconnect-0.1.2" / "old").read_text() == "keys"
-        fresh = State(relay="ws://127.0.0.1:9", machine="devbox", device=True)
+        fresh = State(relay="ws://127.0.0.1:9", machine="devbox", device=True, pair_again=True)
         assert State.load(tmp_path) == fresh
+        assert daemon.registry.status["pair_again"] is True
+
+        await daemon.machine.create_fleet()  # paired again: nothing left to say
+        assert State.load(tmp_path).pair_again is False
+        assert daemon.registry.status["pair_again"] is False
     finally:
         await daemon.close()

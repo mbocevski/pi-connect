@@ -79,6 +79,13 @@ def test_status_and_setup(fake_admin, tmp_path, capsys):
     assert seen[-1] == {"op": "setup", "relay": "wss://r", "name": "lap", "device": False}
 
 
+def test_status_says_to_pair_again_after_an_upgrade(fake_admin, tmp_path, capsys):
+    status = {"ok": True, "machine": "laptop", "device": True, "relay": "wss://r"}
+    fake_admin(lambda r, _: [status | {"connected": True, "sessions": 0, "pair_again": True}])
+    run(tmp_path, "status")
+    assert "run pi-connect pair" in capsys.readouterr().out
+
+
 def test_an_error_shows_its_fix_and_exits_1(fake_admin, tmp_path, capsys):
     fake_admin(lambda r, _: [{"ok": False, "error": "not set up", "fix": "Run /connect."}])
     with pytest.raises(SystemExit) as e:

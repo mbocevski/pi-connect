@@ -154,6 +154,7 @@ class Daemon:
             "device": self.state.device,
             "relay": self.state.relay,
             "in_fleet": self.state.fleet is not None,
+            "pair_again": self.state.pair_again,
             "sessions": len([s for s in self.registry.summaries() if not s["ended"]]),
         }
         if self.machine is not None:

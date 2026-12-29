@@ -52,6 +52,8 @@ RESTARTED = (
     "pi-connectd restarted while starting Pi, so it may be running; "
     "check this machine's sessions before trying again"
 )
+#: Messages held per group until this machine knows what the group is.
+EARLY_KEPT = 256
 #: Longest member name kept.
 MAX_NAME = 64
 
@@ -103,6 +105,11 @@ class Machine:
         #: Fleet invitations this machine accepted, waiting to be in: group -> host.
         self._joining: dict[str, tuple[str, str]] = {}
         self._joined: dict[str, asyncio.Event] = {}
+        #: Fleets among them, until `state.fleet` names them.
+        self._entering: set[str] = set()
+        #: Messages of a group being joined that came before it was registered: the
+        #: runtime hands over messages and events (`joined`) in no set order.
+        self._early: dict[str, list[tuple[Message, Group]]] = {}
         #: A pairing joining by link: the next group joined that nobody expects is its,
         #: with the handler to register for that group before anything arrives there.
         self.pair_join: tuple[asyncio.Future[str], PairHandler] | None = None
@@ -120,6 +127,8 @@ class Machine:
         self.device.listen(self._on_news)
         self._spawn(self.node.serve())
         self.registry.set_status({"fleet": self.state.fleet is not None})
+        if self.state.pair_again:
+            self.registry.set_status({"pair_again": True})
         self._spawn(self._watch_relay())
         # A device keeps other machines' journals in memory: ask again after a restart.
         for group in self.state.hosts:
@@ -192,6 +201,9 @@ class Machine:
         self._tasks.append(asyncio.ensure_future(coro))
 
     def save(self) -> None:
+        if self.state.fleet and self.state.pair_again:
+            self.state.pair_again = False
+            self.registry.set_status({"pair_again": False})
         self.state.introduced = sorted(self._introduced)
         self.state.save(self.state_dir)
 
@@ -319,6 +331,8 @@ class Machine:
 
     async def accept_into(self, group: str, link: str, host: str, host_name: str) -> None:
         self._joining[group] = (host, host_name)
+        if not host:
+            self._entering.add(group)
         self._joined.setdefault(group, asyncio.Event())
         await self.node.accept(link)
 
@@ -438,6 +452,7 @@ class Machine:
         self.registry.set_status({"fleet": True})
         self.save()
         self._spawn(self.announce())
+        self._spawn(self.deliver_early(new))
 
     async def _new_host_group(self, m: dict[str, Any]) -> None:
         """This machine's sessions in a new group of the new fleet, for the move's
@@ -684,9 +699,12 @@ class Machine:
             joined, handler = self.pair_join
             if not joined.done():
                 self.pairings[gid] = handler
+                await self.deliver_early(gid)
                 joined.set_result(gid)
+                # Others were held only in case they were this pairing's.
+                self._early = {g: held for g, held in self._early.items() if self._is_early(g)}
                 return
-        joining = self._joining.pop(gid, None)
+        joining = self._joining.get(gid)  # kept until done: see _is_early, and a retry
         if joining is not None:
             host, host_name = joining
             if host:
@@ -699,12 +717,16 @@ class Machine:
                 if not await self._in_our_fleet(host):
                     # Removed while this device was joining: the fleet's removal came
                     # first, so forget() never saw this group.
+                    self._joining.pop(gid, None)
+                    self._early.pop(gid, None)
                     await self._abandon(gid)
                 else:
                     self.state.hosts[gid] = {"identity": host, "name": host_name}
                     self.device.add_host(gid, host, host_name)
                     self.save()
+                    await self.deliver_early(gid)
                     self._spawn(self._catch_up(gid))
+        self._joining.pop(gid, None)
         event = self._joined.setdefault(gid, asyncio.Event())
         event.set()
 
@@ -757,6 +779,11 @@ class Machine:
             return
         if not parts:
             return
+        if self._is_early(gid):
+            held = self._early.setdefault(gid, [])
+            if len(held) < EARLY_KEPT:
+                held.append((msg, group))
+            return
         if gid == self.state.host_group:
             await self._from_device(msg, parts)
         elif gid in (self.state.fleet, self.state.previous_fleet):
@@ -768,6 +795,21 @@ class Machine:
                 self.device.apply(gid, p)
                 if p.get("t") == "history" and p.get("more") and isinstance(p.get("session"), str):
                     await self._next_page(gid, p)
+
+    def _is_early(self, gid: str) -> bool:
+        """Whether a message comes from a group this machine is joining but hasn't
+        registered yet."""
+        state = self.state
+        if gid in (state.host_group, state.fleet, state.previous_fleet) or gid in state.hosts:
+            return False
+        pairing = self.pair_join is not None and not self.pair_join[0].done()
+        return pairing or gid in self._joining or gid in self._entering
+
+    async def deliver_early(self, gid: str) -> None:
+        """Handle what a group sent before it was registered, in order."""
+        self._entering.discard(gid)
+        for msg, group in self._early.pop(gid, []):
+            await self._on_message(msg, group)
 
     def _on_news(self, group: str, msg: dict[str, Any]) -> None:
         """A host says a session needs the person: tell them in every Pi open here."""

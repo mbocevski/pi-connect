@@ -172,6 +172,7 @@ The extension adds one segment to the Pi footer:
 | (nothing) | Not set up, or the daemon isn't running |
 | `⇄ phone` | A device is watching this session |
 | `⇄ offline` | The relay is unreachable; Pi is unaffected; the daemon retries |
+| `⇄ pair again` | An upgrade can't use this machine's old pairing; `/connect` says so and pairs it |
 | `⇄ update` | The daemon is older than the extension; `/connect` updates it |
 
 ## Notifications

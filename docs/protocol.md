@@ -53,7 +53,7 @@ device is watching (`watch` below), so an unwatched session costs one
 | `model` | `model`, `thinking`, `from` | Select model and thinking level |
 | `compact` | `from` | Compact |
 | `notify` | `text`, `level` (`info`, `warning`, `error`) | A notice: a session on another machine needs the person. The daemon sends it to the Pi used most recently, so it shows once |
-| `status` | `relay` (`up`, `down` with `since`), `fix` (text or null), `fleet` (this machine is in one) | Footer `⇄ offline`, or `⇄ connected` in a fleet. Sent at registration and to every running Pi when it changes. The daemon says `down` only for a machine in a fleet, after 20 s without the relay |
+| `status` | `relay` (`up`, `down` with `since`), `fix` (text or null), `fleet` (this machine is in one), `pair_again` (an upgrade cost it its fleet; left out otherwise) | Footer `⇄ offline`, `⇄ connected` in a fleet, or `⇄ pair again`. Sent at registration and to every running Pi when it changes. The daemon says `down` only for a machine in a fleet, after 20 s without the relay |
 
 Messages from a device show in the transcript as "From phone: …".
 
@@ -90,7 +90,7 @@ One request per connection, a JSON line with `op`. The answer is one line,
 
 | `op` | Request | Answer |
 | --- | --- | --- |
-| `status` | none | `version` (the daemon's; `/connect` reinstalls a daemon of another version), `machine`, `device`, `relay`, `in_fleet`, `sessions` (running here); once connected also `connected`, `hosts`, `members` (names) |
+| `status` | none | `version` (the daemon's; `/connect` reinstalls a daemon of another version), `machine`, `device`, `relay`, `in_fleet`, `pair_again` (an upgrade cost it its fleet), `sessions` (running here); once connected also `connected`, `hosts`, `members` (names) |
 | `setup` | `relay`, `name`, `device` (each optional) | `machine`, `device`; connects the machine if it wasn't |
 | `pair` | `link` to join a pairing; none to offer one | A stream of steps, below |
 | `sessions` | none | `local` (this machine's), `remote` (every host's, each with `machine`, `group`, `online` and `heard_at`; an offline host's last) |

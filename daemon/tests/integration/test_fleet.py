@@ -192,7 +192,7 @@ async def test_a_move_that_fails_halfway_goes_on_after_a_restart(machines, short
     phone = await machines("phone", device=True)
     await pair(laptop, devbox)
     await pair(laptop, phone)
-    await eventually(lambda: len(phone.state.hosts) == 1)
+    await eventually(lambda: len(phone.state.hosts) == 2)  # devbox's group and the laptop's
     old_group = devbox.state.host_group
 
     # devbox can't make its new group: it is in the new fleet, its sessions still in the old.
