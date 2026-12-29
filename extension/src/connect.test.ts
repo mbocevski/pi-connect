@@ -12,6 +12,7 @@ import {
   OTHER_RELAY,
   offlineSince,
   PAIR,
+  PAIR_AGAIN,
   REMOVE,
   SESSIONS,
   START,
@@ -275,6 +276,18 @@ test("joining with a link, and a failed pairing says why", async () => {
     "pi-connect: pairing failed: timed out. Again.",
     "warning",
   ]);
+});
+
+test("a machine that an upgrade took out of its fleet says why it pairs", async () => {
+  const d = fakeDaemon({
+    machine: "devbox",
+    relay: "wss://r",
+    in_fleet: false,
+    pair_again: true,
+  });
+  const ui = new FakeUI(undefined);
+  await new Connect(ui, d.deps).flow();
+  assert.deepEqual(ui.notes[0], [PAIR_AGAIN, "warning"]);
 });
 
 test("one pairing at a time", async () => {

@@ -354,8 +354,8 @@ class Registry:
         return True
 
     def set_status(self, status: dict[str, Any]) -> None:
-        """Change part of the status (`relay`, `fix`, `since`, `fleet`); every running Pi
-        hears of it when that changes anything."""
+        """Change part of the status (`relay`, `fix`, `since`, `fleet`, `pair_again`);
+        every running Pi hears of it when that changes anything."""
         status = {**self.status, **status, "t": "status"}
         if status == self.status:
             return

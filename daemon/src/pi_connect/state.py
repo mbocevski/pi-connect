@@ -39,6 +39,8 @@ class State:
     device: bool = False
     #: The `fleet` group's id, once this machine is in one.
     fleet: str | None = None
+    #: An upgrade of AgentConnect cost this machine its fleet: say so until it is in one.
+    pair_again: bool = False
     #: This machine's own `pi@<machine>` group.
     host_group: str | None = None
     #: The host groups this machine is in as a device: group id -> {"identity", "name"}.
@@ -81,6 +83,16 @@ class State:
         tmp = directory / f".{STATE_FILE}.tmp"
         tmp.write_text(json.dumps(asdict(self), indent=2) + "\n", encoding="utf-8")
         tmp.replace(directory / STATE_FILE)
+
+    def without_fleet(self) -> State:
+        """This machine's own settings only: what outlives its AgentConnect identity."""
+        return State(
+            relay=self.relay,
+            machine=self.machine,
+            device=self.device,
+            launcher=self.launcher,
+            pair_again=self.pair_again or self.fleet is not None,
+        )
 
     def public(self) -> dict[str, Any]:
         return asdict(self)

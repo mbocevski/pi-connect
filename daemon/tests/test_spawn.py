@@ -1,7 +1,6 @@
 import asyncio
 import os
 import subprocess
-from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
@@ -14,18 +13,6 @@ from pi_connect.spawn import (
     recent_dirs,
     spawn,
 )
-
-
-@pytest.fixture
-def own_tmux(monkeypatch) -> Iterator[Path]:
-    """A tmux server of the test's own, never the person's."""
-    import tempfile  # noqa: PLC0415
-
-    with tempfile.TemporaryDirectory(prefix="tm-") as d:
-        monkeypatch.setenv("TMUX_TMPDIR", d)
-        monkeypatch.delenv("TMUX", raising=False)
-        yield Path(d)
-        subprocess.run(["tmux", "kill-server"], check=False, capture_output=True)  # noqa: S607
 
 
 def test_a_launcher_is_checked():

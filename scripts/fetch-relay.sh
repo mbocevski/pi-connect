@@ -3,15 +3,15 @@
 # version and checksum, into daemon/.relay/. Prints the binary's path.
 set -eu
 
-VERSION=v0.1.0a4
+VERSION=v0.2.3
 case "$(uname -s)-$(uname -m)" in
 Linux-x86_64)
 	ASSET=agentconnect-relay-x86_64-linux
-	SHA256=2431861e0205e50f3dd32709e842c579c45678af3729572d6fee0b83fa26f8f7
+	SHA256=21e6a5862e218ee2b4f149ed9c99306246103904df0021211fef1a47b1973eac
 	;;
 Linux-aarch64 | Linux-arm64)
 	ASSET=agentconnect-relay-aarch64-linux
-	SHA256=690ecb350c6f3ec90e7e05ee6fd597719a534661ef6ce811cd975b6e9f4fc825
+	SHA256=9570ad0fa06f37d85dd9b073711d220092e4a5cd350721972b807edef6d84e29
 	;;
 *)
 	echo "no relay build for $(uname -s)-$(uname -m); set PI_CONNECT_RELAY_BIN to one you built" >&2

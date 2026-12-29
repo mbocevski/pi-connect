@@ -6,7 +6,7 @@ readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.13"
 dependencies = [
-    "agentconnect-sdk==0.1.0a4",
+    "agentconnect-sdk==0.2.3",
 ]
 
 [project.scripts]

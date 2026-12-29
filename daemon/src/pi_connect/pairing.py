@@ -284,6 +284,7 @@ class Pairing:
         self.m.state.fleet = fleet
         self.m.registry.set_status({"fleet": True})
         self.m.save()
+        await self.m.deliver_early(fleet)
         await self.m.announce()
         group = self.m.state.host_group or await self.m.create_host_group()
         for d in await self.m.devices():

@@ -1,6 +1,5 @@
 import asyncio
 import json
-import tempfile
 from collections.abc import AsyncIterator
 from pathlib import Path
 from typing import Any
@@ -153,7 +152,7 @@ async def test_watching_a_session_streams_its_draft_live(daemons, relay):
     await eventually(lambda: pi.sent[-1] == {"t": "watch", "on": False, "devices": []})
 
 
-async def test_a_device_starts_pi_on_another_machine(daemons, relay, tmp_path, monkeypatch):
+async def test_a_device_starts_pi_on_another_machine(daemons, relay, tmp_path, own_tmux):
     laptop, devbox = await paired(daemons, relay)
     record = tmp_path / "ran"
     script = tmp_path / "fake-pi.sh"
@@ -174,24 +173,18 @@ async def test_a_device_starts_pi_on_another_machine(daemons, relay, tmp_path, m
     assert hosts["hosts"][0]["dirs"] == [str(work)]
     group = hosts["hosts"][0]["group"]
 
-    with tempfile.TemporaryDirectory(prefix="tm-") as d:
-        monkeypatch.setenv("TMUX_TMPDIR", d)
-        try:
-            [started] = await admin(
-                rt(laptop),
-                {"op": "new_session", "group": group, "cwd": str(work), "prompt": "fix it"},
-            )
-            assert started == {"ok": True, "cwd": str(work)}
-            await eventually(lambda: record.exists() and "fix it" in record.read_text())
-            assert record.read_text().splitlines() == [str(work), "--", "fix it"]
-            [missing] = await admin(
-                rt(laptop), {"op": "new_session", "group": group, "cwd": "/nowhere/at/all"}
-            )
-            assert missing["ok"] is False
-            assert "isn't a directory" in missing["error"]
-        finally:
-            kill = await asyncio.create_subprocess_exec("tmux", "kill-server")
-            await kill.wait()
+    [started] = await admin(
+        rt(laptop),
+        {"op": "new_session", "group": group, "cwd": str(work), "prompt": "fix it"},
+    )
+    assert started == {"ok": True, "cwd": str(work)}
+    await eventually(lambda: record.exists() and "fix it" in record.read_text())
+    assert record.read_text().splitlines() == [str(work), "--", "fix it"]
+    [missing] = await admin(
+        rt(laptop), {"op": "new_session", "group": group, "cwd": "/nowhere/at/all"}
+    )
+    assert missing["ok"] is False
+    assert "isn't a directory" in missing["error"]
 
 
 async def test_removing_and_leaving_through_the_admin_socket(daemons, relay):
@@ -258,7 +251,7 @@ async def test_a_question_on_devbox_shows_in_the_laptops_pi(daemons, relay):
     }
 
 
-async def test_a_device_resumes_an_ended_session(daemons, relay, tmp_path, monkeypatch):
+async def test_a_device_resumes_an_ended_session(daemons, relay, tmp_path, own_tmux):
     laptop, devbox = await paired(daemons, relay)
     record = tmp_path / "ran"
     script = tmp_path / "fake-pi.sh"
@@ -281,26 +274,20 @@ async def test_a_device_resumes_an_ended_session(daemons, relay, tmp_path, monke
     await eventually(lambda: len(machine.device.sessions()) == 2)
     group = machine.device.sessions()[0]["group"]
 
-    with tempfile.TemporaryDirectory(prefix="tm-") as d:
-        monkeypatch.setenv("TMUX_TMPDIR", d)
-        try:
-            [still] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "s1"})
-            assert "still running" in still["error"]
-            [nope] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "zz"})
-            assert "no such session" in nope["error"]
-            [ok] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "s2"})
-            assert ok == {"ok": True, "cwd": str(work)}
-            await eventually(lambda: record.exists() and "s2" in record.read_text())
-            assert record.read_text().splitlines() == [
-                str(work),
-                "--session",
-                "s2",
-                "--name",
-                "old",
-            ]
-        finally:
-            kill = await asyncio.create_subprocess_exec("tmux", "kill-server")
-            await kill.wait()
+    [still] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "s1"})
+    assert "still running" in still["error"]
+    [nope] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "zz"})
+    assert "no such session" in nope["error"]
+    [ok] = await admin(rt(laptop), {"op": "resume", "group": group, "session": "s2"})
+    assert ok == {"ok": True, "cwd": str(work)}
+    await eventually(lambda: record.exists() and "s2" in record.read_text())
+    assert record.read_text().splitlines() == [
+        str(work),
+        "--session",
+        "s2",
+        "--name",
+        "old",
+    ]
 
 
 async def test_following_every_session_streams_the_list_as_it_changes(daemons, relay):
@@ -324,12 +311,13 @@ async def test_following_every_session_streams_the_list_as_it_changes(daemons, r
 async def test_a_slow_start_runs_once_when_the_handler_times_out(relay, short_tmp, monkeypatch):
     """A start that outlives the runtime's handler timeout is delivered again; Pi must
     still start once for its request id."""
-    monkeypatch.setattr(node, "HANDLER_TIMEOUT_SECS", 1)
+    # Pairing runs under it too: shorter, and a busy machine cancels its steps halfway.
+    monkeypatch.setattr(node, "HANDLER_TIMEOUT_SECS", 5)
     starts: list[Any] = []
 
     async def slow_spawn(_launcher: Any, cwd: Any, **_kw: Any) -> None:
         starts.append(cwd)
-        await asyncio.sleep(2.5)  # tmux held up past the handler timeout
+        await asyncio.sleep(7)  # tmux held up past the handler timeout
 
     monkeypatch.setattr(fleet, "spawn", slow_spawn)
     made = {}
